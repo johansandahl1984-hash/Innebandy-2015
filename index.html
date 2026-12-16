@@ -6547,7 +6547,7 @@ function renderLineupBoard(){
       }).join("");
 
   const poolCountEl = document.getElementById(scopedId("poolCount"));
-  if(poolCountEl) poolCountEl.textContent = `${sessionDraft.attendance.length} att fördela`;
+  if(poolCountEl) poolCountEl.textContent = `${sessionDraft.attendance.length} ${currentSessionType()==="Match" ? "uttagna" : "närvarande"}`;
   const absentEl = document.getElementById(scopedId("absentCount"));
   if(absentEl){ const n = absentCount(); absentEl.textContent = n ? `${n} frånvarande` : ""; }
 
