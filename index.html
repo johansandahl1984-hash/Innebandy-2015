@@ -257,6 +257,14 @@
   .lineup-subhead{font-size:9.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 3px;}
   .lineup-count-badge{font-size:11px; font-weight:600; color:var(--muted); background:var(--ice); border-radius:999px; padding:2px 9px; margin-left:6px;}
 
+  /* Nivå A–D: syns bara i redigeringsvyerna (lagindelning/formation), aldrig i sparad vy, PDF eller utskrift */
+  .lvl{display:inline-block; min-width:15px; margin-left:5px; padding:1px 4px; border-radius:5px; background:#12140F; color:#fff; font-size:10px; font-weight:700; line-height:1.2; text-align:center; vertical-align:1px;}
+  body.hide-levels .lvl, .lvl-btn .lvl-off, body.hide-levels .lvl-btn .lvl-on{display:none;}
+  body.hide-levels .lvl-btn .lvl-off{display:inline;}
+  @media print{ .lvl, .lvl-pick{display:none !important;} }
+  .lvl-pick{display:inline-flex; gap:4px;}
+  .lvl-pick button{width:36px; height:36px; border:1px solid var(--line); border-radius:8px; background:#fff; font:700 13px Inter,sans-serif; color:var(--muted); cursor:pointer;}
+  .lvl-pick button.on{background:#12140F; border-color:#12140F; color:#fff;}
   .lineup-count-badge:empty{display:none;}
   .lineup-count-badge.absent{border:1px dashed var(--muted); background:transparent;}
 
@@ -696,7 +704,9 @@ body.xd-lock{overflow:hidden;}
     <div class="toolbar">
       <button class="btn" onclick="openPlayerModal()">+ Lägg till spelare</button>
       <button class="btn ghost" onclick="openSyncModal()">🔄 Synka mot SportAdmin</button>
+      <button class="btn ghost" id="level-edit-btn" onclick="toggleLevelEdit()">Sätt nivå A–D</button>
     </div>
+    <p id="level-edit-hint" style="display:none;font-size:12px;color:var(--muted);margin:0 0 8px;">Tryck på en bokstav för att sätta nivån, tryck igen för att ta bort den. Sparas direkt. Nivån syns sedan bara när ni delar in lag.</p>
     <div class="card" id="player-list"></div>
 
     <div class="section-title" style="margin-top:30px;">
@@ -836,6 +846,7 @@ body.xd-lock{overflow:hidden;}
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn ghost small" onclick="suggestMix()">🔀 Föreslå mix</button>
           <button type="button" class="btn ghost small" onclick="clearLineupAssignments()">Nollställ</button>
+          <button type="button" class="btn ghost small lvl-btn" onclick="toggleLevelsVisible()"><span class="lvl-on">Dölj nivå</span><span class="lvl-off">Visa nivå</span></button>
         </div>
       </div>
       <p style="font-size:11.5px;color:var(--muted);margin:4px 0 8px;">Gråa/streckade = inte med idag, tryck för att lägga till. Mörka = med och redo att fördelas — dra till en grupp (håll in och dra på mobil), eller tryck på spelaren och sedan på gruppen. Liten × tar bort någon som inte kommer.</p>
@@ -3302,6 +3313,7 @@ let DATA = {
     {id:"g6", name:"MV", color:"#8A8F86"},
   ],
   players: ROSTER_SEED.map((r,i)=>({ id:"p-"+i, name:r.name, number:r.number, strengths:"", growth:"", notes:"" })),
+  playerLevels: {}, // nivå per spelare: {playerId: "A"|"B"|"C"|"D"|""} — eget fält (inte på spelaren) så en enhet med gammal data inte skriver över nivåerna
   sessions: [],
   coaches: JSON.parse(JSON.stringify(DEFAULT_COACHES)),
   pairHistory: {Träning:{}, Match:{}}, // per typ: "playerIdA|playerIdB" (sorted) -> antal gånger tillsammans i samma grupp
@@ -3724,7 +3736,7 @@ const MERGE_ARRAY_FIELDS = {
   customExercises:"id", groups:"id", playbookMoments:"id", playbookCategories:"id", glossary:"id"
 };
 // Dict-fält keyade på t.ex. övnings-id — slås ihop nyckel-för-nyckel.
-const MERGE_DICT_FIELDS = ["exerciseOverrides","exerciseDrawings","exerciseDiagrams"];
+const MERGE_DICT_FIELDS = ["exerciseOverrides","exerciseDrawings","exerciseDiagrams","playerLevels"];
 // Dict-fält med en extra nivå (typ -> nyckel -> antal) — slås ihop nyckel-för-nyckel per typ.
 const MERGE_NESTED_DICT_FIELDS = ["pairHistory","goalieHistory"];
 function mergeTeamData(local, server){
@@ -5730,6 +5742,7 @@ function inlineLineupShellHTML(s){
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn ghost small" onclick="suggestMix()">🔀 Föreslå mix</button>
           <button type="button" class="btn ghost small" onclick="clearLineupAssignments()">Nollställ</button>
+          ${LEVEL_TOGGLE_HTML}
         </div>
       </div>
       <p style="font-size:11px;color:var(--muted);margin:4px 0 8px;">Gråa/streckade = inte med, tryck för att lägga till. Dra en spelare, eller tryck på spelaren och sedan på gruppen. Liten × tar bort någon.</p>
@@ -5909,10 +5922,11 @@ function formationShellHTML(){
   return `
     <div class="card" style="margin-top:8px;">
       <p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Dra en spelare till en position, eller tryck på spelaren och sedan på positionen. Tryck på en ifylld position för att ta bort spelaren igen.</p>
+      <div style="text-align:right;margin:0 0 6px;">${LEVEL_TOGGLE_HTML}</div>
       <div id="formation-pool"></div>
       <div class="fgoalie-row">
-        <div class="fslot" data-slot="goalie1" onclick="onFormationSlotClick(event,'goalie1')"><span class="fslot-label">Målvakt (primär)</span><span class="fslot-name"></span></div>
-        <div class="fslot" data-slot="goalie2" onclick="onFormationSlotClick(event,'goalie2')"><span class="fslot-label">Målvakt (reserv)</span><span class="fslot-name"></span></div>
+        <div class="fslot" data-slot="goalie1" onclick="onFormationSlotClick(event,'goalie1')"><span class="fslot-label">Målvakt (primär)</span><span class="fslot-name"></span><span class="fslot-lvl"></span></div>
+        <div class="fslot" data-slot="goalie2" onclick="onFormationSlotClick(event,'goalie2')"><span class="fslot-label">Målvakt (reserv)</span><span class="fslot-name"></span><span class="fslot-lvl"></span></div>
       </div>
       <div id="formation-femmor"></div>
       <div class="modal-actions" style="margin-top:6px;">
@@ -5937,7 +5951,7 @@ function renderInlinePickerHTML(slotKey, colspan){
   const available = getAvailableFormationPlayers();
   const body = available.length===0
     ? '<span style="font-size:12px;color:var(--muted);">Inga fler tillgängliga spelare.</span>'
-    : `<div class="checkchips">${available.map(p=>`<span class="checkchip" onclick="pickPlayerForSlot('${p.id}','${slotKey}')">${p.name}</span>`).join("")}</div>`;
+    : `<div class="checkchips">${available.map(p=>`<span class="checkchip" onclick="pickPlayerForSlot('${p.id}','${slotKey}')">${p.name}${levelTag(p.id)}</span>`).join("")}</div>`;
   return `<div class="fpicker">${body}<button class="btn ghost small" style="margin-top:6px;" onclick="formationPickerSlot=null;renderFormationBoard();">Avbryt</button></div>`;
 }
 function pickPlayerForSlot(pid, slotKey){
@@ -5954,7 +5968,7 @@ function renderFormationBoard(){
     : poolPlayers.map(p=>{
         const sel = formationSelectedPlayer===p.id ? "selected" : "";
         return `<span class="checkchip lineup-chip ${sel}" data-pid="${p.id}"
-          onpointerdown="onFormationChipPointerDown(event,'${p.id}')" onclick="onFormationChipClick(event,'${p.id}')">${p.name}</span>`;
+          onpointerdown="onFormationChipPointerDown(event,'${p.id}')" onclick="onFormationChipClick(event,'${p.id}')">${p.name}${levelTag(p.id)}</span>`;
       }).join("")}</div></div>`;
 
   document.querySelectorAll(".fslot[data-slot]").forEach(el=>{
@@ -5963,6 +5977,7 @@ function renderFormationBoard(){
     const p = pid ? DATA.players.find(x=>x.id===pid) : null;
     el.classList.toggle("filled", !!p);
     el.querySelector(".fslot-name").textContent = p ? p.name : "—";
+    const lvlEl = el.querySelector(".fslot-lvl"); if(lvlEl) lvlEl.innerHTML = p ? levelTag(p.id) : "";
     if(p){
       el.setAttribute("onpointerdown", `onFormationSlotPointerDown(event,'${slotKey}')`);
     } else {
@@ -5979,7 +5994,7 @@ function renderFormationBoard(){
       const pid = f[pos];
       const p = pid ? DATA.players.find(x=>x.id===pid) : null;
       return `<div class="fslot ${p?'filled':''}" data-slot="${slotKey}" onclick="onFormationSlotClick(event,'${slotKey}')" ${p?`onpointerdown="onFormationSlotPointerDown(event,'${slotKey}')"`:""}>
-        <span class="fslot-label">${FORMATION_SLOT_LABELS[pos]}</span><span class="fslot-name">${p?p.name:"—"}</span>
+        <span class="fslot-label">${FORMATION_SLOT_LABELS[pos]}</span><span class="fslot-name">${p?p.name:"—"}</span><span class="fslot-lvl">${p?levelTag(p.id):""}</span>
       </div>`;
     };
     // Om en av positionerna i en rad just nu har sin snabbväljare öppen (klick på en tom
@@ -6493,7 +6508,7 @@ function groupPositionsHTML(g, lu){
     const f = formations[fi] || {}, pid = f[pos], p = pid ? DATA.players.find(x=>x.id===pid) : null;
     const key = fi+"-"+pos;
     const inner = p
-      ? `<span class="checkchip lineup-chip" data-pid="${p.id}" onpointerdown="onChipPointerDown(event,'${p.id}')" onclick="onChipClick(event,'${p.id}')">${p.name}<span class="chip-remove" onclick="event.stopPropagation();unpositionPlayer('${g.id}','${key}')" title="Ta bort position">×</span></span>`
+      ? `<span class="checkchip lineup-chip" data-pid="${p.id}" onpointerdown="onChipPointerDown(event,'${p.id}')" onclick="onChipClick(event,'${p.id}')">${p.name}${levelTag(p.id)}<span class="chip-remove" onclick="event.stopPropagation();unpositionPlayer('${g.id}','${key}')" title="Ta bort position">×</span></span>`
       : `<span class="pos-slot-empty">—</span>`;
     return `<div class="pos-slot ${p?'filled':''}" data-slot="${key}" data-gid="${g.id}" onclick="onPosSlotClick(event,'${g.id}','${key}')">
       <span class="pos-slot-label">${FORMATION_SLOT_LABELS[pos]}</span>${inner}
@@ -6513,7 +6528,7 @@ function groupPositionsHTML(g, lu){
       <div class="checkchips">${unplaced.map(pid=>{
         const p = DATA.players.find(x=>x.id===pid); if(!p) return "";
         const sel = lineupSelectedPlayer===pid ? "selected" : "";
-        return `<span class="checkchip lineup-chip ${sel}" data-pid="${pid}" onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}</span>`;
+        return `<span class="checkchip lineup-chip ${sel}" data-pid="${pid}" onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}${levelTag(pid)}</span>`;
       }).join("") || (formations.length ? '<span style="font-size:11px;color:var(--muted);">Alla i gruppen är positionerade</span>' : '<span style="font-size:11px;color:var(--muted);">Dra hit spelare, eller tryck på spelaren och sedan på en position</span>')}</div>
     </div>`;
   return `${femmaCards}${addBtn}${unplacedHTML}`;
@@ -6539,11 +6554,11 @@ function renderLineupBoard(){
         const attending = sessionDraft.attendance.includes(pid);
         if(!attending){
           // Inte med idag — tryck var som helst på chipen för att lägga till dem.
-          return `<span class="checkchip muted" data-pid="${pid}" onclick="toggleAttendance('${pid}')">${p.name}</span>`;
+          return `<span class="checkchip muted" data-pid="${pid}" onclick="toggleAttendance('${pid}')">${p.name}${levelTag(pid)}</span>`;
         }
         const sel = lineupSelectedPlayer===pid ? "selected" : "";
         return `<span class="checkchip lineup-chip ${sel}" data-pid="${pid}"
-          onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}<span class="chip-remove" onclick="event.stopPropagation();toggleAttendance('${pid}')" title="Inte med idag">×</span></span>`;
+          onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}${levelTag(pid)}<span class="chip-remove" onclick="event.stopPropagation();toggleAttendance('${pid}')" title="Inte med idag">×</span></span>`;
       }).join("");
 
   const poolCountEl = document.getElementById(scopedId("poolCount"));
@@ -6577,7 +6592,7 @@ function renderLineupBoard(){
       const p = DATA.players.find(x=>x.id===pid); if(!p) return "";
       const sel = lineupSelectedPlayer===pid ? "selected" : "";
       return `<span class="checkchip lineup-chip ${sel}" data-pid="${pid}"
-        onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}</span>`;
+        onpointerdown="onChipPointerDown(event,'${pid}')" onclick="onChipClick(event,'${pid}')">${p.name}${levelTag(pid)}</span>`;
     }).join("") || '<span style="font-size:11.5px;color:var(--muted);">Tomt — dra hit spelare</span>');
     return `<div class="lineup-zone" data-gid="${g.id}" style="--lz-color:${g.color};--lz-color22:${g.color}22;"
         onclick="onZoneClick('${g.id}')">
@@ -8105,6 +8120,45 @@ function trainingCountFor(pid){
     Object.values(s.lineup||{}).some(g => (g.players||[]).includes(pid) || g.goalie===pid)
   ).length;
 }
+/* ---- Nivå A–D ----
+   Sätts under Laget, visas som liten bokstav på spelarna i lagindelning och formationsbygge.
+   levelTag() får bara användas i redigeringsvyer — aldrig i lineupTableHTML, formationLineupTableHTML eller PDF. */
+const PLAYER_LEVELS = ["A","B","C","D"];
+let levelEditMode = false, levelSaveTimer = null;
+function playerLevel(pid){ const l = (DATA.playerLevels||{})[pid]; return PLAYER_LEVELS.includes(l) ? l : ""; }
+function levelTag(pid){ const l = playerLevel(pid); return l ? `<span class="lvl">${l}</span>` : ""; }
+function levelPickHTML(pid){
+  const cur = playerLevel(pid);
+  return `<span class="lvl-pick" id="lvlpick-${pid}">${PLAYER_LEVELS.map(l=>`<button type="button" class="${cur===l?'on':''}" aria-pressed="${cur===l}" aria-label="Nivå ${l}" onclick="setPlayerLevel('${pid}','${l}')">${l}</button>`).join("")}</span>`;
+}
+function toggleLevelEdit(){
+  levelEditMode = !levelEditMode;
+  document.getElementById("level-edit-btn").textContent = levelEditMode ? "Klar med nivåer" : "Sätt nivå A–D";
+  document.getElementById("level-edit-hint").style.display = levelEditMode ? "block" : "none";
+  renderPlayers();
+}
+function setPlayerLevel(pid, level){
+  if(!DATA.playerLevels) DATA.playerLevels = {};
+  DATA.playerLevels[pid] = playerLevel(pid)===level ? "" : level; // "" istället för delete — annars kommer nivån tillbaka vid sammanslagning
+  const el = document.getElementById("lvlpick-"+pid); if(el) el.outerHTML = levelPickHTML(pid);
+  if(sessionDraft) renderLineupBoard();
+  renderFormationBoard();
+  // Samla snabba tryck till en sparning. Räknas som pågående sparning så appen varnar om man stänger innan den gått iväg.
+  if(levelSaveTimer) clearTimeout(levelSaveTimer); else SAVE_IN_FLIGHT++;
+  levelSaveTimer = setTimeout(flushLevelSave, 700);
+}
+function flushLevelSave(){
+  if(!levelSaveTimer) return;
+  clearTimeout(levelSaveTimer); levelSaveTimer = null;
+  const job = saveData(); SAVE_IN_FLIGHT--; return job;
+}
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") flushLevelSave(); }); // mobil: spara direkt om man byter app
+function toggleLevelsVisible(){ // för att kunna visa skärmen för spelare eller ta en skärmdump av själva redigeringen
+  const hidden = document.body.classList.toggle("hide-levels");
+  try{ localStorage.setItem("ibf-hide-levels", hidden ? "1" : "0"); }catch(_){}
+}
+try{ if(localStorage.getItem("ibf-hide-levels")==="1") document.body.classList.add("hide-levels"); }catch(_){}
+const LEVEL_TOGGLE_HTML = '<button type="button" class="btn ghost small lvl-btn" onclick="toggleLevelsVisible()"><span class="lvl-on">Dölj nivå</span><span class="lvl-off">Visa nivå</span></button>';
 function renderPlayers(){
   const activeCount = DATA.players.filter(p=>p.active!==false).length;
   const inactiveCount = DATA.players.length - activeCount;
@@ -8122,6 +8176,7 @@ function renderPlayers(){
         <span class="mono" style="min-width:26px;text-align:center;font-weight:700;color:var(--pine);">${p.number&&p.number!=='-'?'#'+p.number:'—'}</span>
         <span class="player-name">${p.name}</span>
         ${inactive?'<span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 8px;">Inaktiv</span>':''}
+        ${levelEditMode ? levelPickHTML(p.id) : ""}
         <span class="player-meta">${trainingCountFor(p.id)} träningar registrerade</span>
         <span class="player-toggle" onclick="togglePlayer('${p.id}')" id="ptoggle-${p.id}">Visa profil ▾</span>
         <button class="btn ghost small" onclick="togglePlayerActive('${p.id}')">${inactive?'Återaktivera':'Inaktivera'}</button>
@@ -8231,6 +8286,7 @@ async function deletePlayer(){
       Object.keys(DATA.pairHistory[bk]||{}).forEach(k=>{ if(k.split("|").includes(id)) delete DATA.pairHistory[bk][k]; });
     });
     DATA.players = DATA.players.filter(x=>x.id!==id);
+    if(DATA.playerLevels) DATA.playerLevels[id] = "";
     const ok = await saveData();
     renderPlayers(); renderGroups(); renderMixHistory(); renderGoalieHistory(); renderContactSummary(); renderSessions();
     if(ok) closeModal("modal-player");
