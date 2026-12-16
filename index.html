@@ -257,6 +257,9 @@
   .lineup-subhead{font-size:9.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:0 0 3px;}
   .lineup-count-badge{font-size:11px; font-weight:600; color:var(--muted); background:var(--ice); border-radius:999px; padding:2px 9px; margin-left:6px;}
 
+  .lineup-count-badge:empty{display:none;}
+  .lineup-count-badge.absent{border:1px dashed var(--muted); background:transparent;}
+
   .lineup-pool{border:1.5px dashed var(--line); border-radius:12px; padding:10px 12px; margin:6px 0 12px; background:var(--ice); transition:background .15s;}
   .lineup-pool.dragover{background:#E4F1E8; border-color:var(--pine-light);}
   .lineup-board{display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px;}
@@ -793,7 +796,7 @@ body.xd-lock{overflow:hidden;}
       <div class="field"><label>Sluttid</label><input type="time" id="sess-end"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>Samlingstid</label><input type="time" id="sess-gathering"></div>
+      <div class="field" id="sess-gathering-field"><label>Samlingstid</label><input type="time" id="sess-gathering"></div>
       <div class="field"><label>Plats</label><input type="text" id="sess-place" placeholder="t.ex. Söderslättshallen"></div>
     </div>
 
@@ -829,7 +832,7 @@ body.xd-lock{overflow:hidden;}
 
     <div class="field">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <label style="margin:0;">Spelare <span class="lineup-count-badge" id="lineup-pool-count"></span></label>
+        <label style="margin:0;">Spelare <span class="lineup-count-badge" id="lineup-pool-count"></span><span class="lineup-count-badge absent" id="lineup-absent-count"></span></label>
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn ghost small" onclick="suggestMix()">🔀 Föreslå mix</button>
           <button type="button" class="btn ghost small" onclick="clearLineupAssignments()">Nollställ</button>
@@ -4390,7 +4393,7 @@ function lineupTableHTML(s){
     return `<div style="border:1px solid #ddd;border-radius:8px;overflow:hidden;background:#fff;">
       <div style="background:${g.color};color:#fff;padding:6px 10px;font-family:'Oswald';font-weight:700;font-size:13.5px;letter-spacing:.02em;display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
         <span>${g.name}</span>
-        ${lu.gathering ? `<span style="font-family:inherit;font-weight:600;font-size:11px;opacity:.9;">Samling ${lu.gathering}</span>` : ""}
+        ${(s.type==="Match" && lu.gathering) ? `<span style="font-family:inherit;font-weight:600;font-size:11px;opacity:.9;">Samling ${lu.gathering}</span>` : ""}
       </div>
       <div style="padding:4px 10px 8px;">
         ${gp ? `<div style="font-size:11px;color:#777;padding:4px 0;border-bottom:1px solid #eee;"><b>Mv</b> ${gp.name}</div>` : ""}
@@ -5004,7 +5007,6 @@ function trainingSummaryHTML(s){
       <span>Speltid ${s.start||"?"}–${s.end||"?"}${istid?` (${istid} min speltid)`:""}</span>
       ${s.yta ? `<span>Yta ${s.yta}</span>` : ""}
       ${s.place ? `<span>${s.place}</span>` : ""}
-      ${s.gathering ? `<span>Samling ${s.gathering}</span>` : ""}
     </div>
     <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${totalPlanned} min planerat${istid?` / ${istid} min speltid`:""}</div>`;
 
@@ -5171,7 +5173,7 @@ function pdfSessionData(s){
       : [];
     const placedNames = new Set(formations.flat().map(r=>r.name));
     const unplaced = formations.length ? names.filter(n=>!placedNames.has(n)) : [];
-    return {g, goalie: gp ? gp.name : "", names, coaches, gathering: lu.gathering||"", formations, unplaced};
+    return {g, goalie: gp ? gp.name : "", names, coaches, gathering: s.type==="Match" ? (lu.gathering||"") : "", formations, unplaced};
   });
   const coaches = (s.coaches||[]).map(cid=>coachById(cid)).filter(Boolean).map(c=>c.name);
   const total = blocks.reduce((n,x)=>n+x.dur, 0);
@@ -5724,7 +5726,7 @@ function inlineLineupShellHTML(s){
     </div>
     <div class="field">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <label style="margin:0;font-size:12px;">Spelare <span class="lineup-count-badge" id="il-pool-count-${sid}"></span></label>
+        <label style="margin:0;font-size:12px;">Spelare <span class="lineup-count-badge" id="il-pool-count-${sid}"></span><span class="lineup-count-badge absent" id="il-absent-count-${sid}"></span></label>
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn ghost small" onclick="suggestMix()">🔀 Föreslå mix</button>
           <button type="button" class="btn ghost small" onclick="clearLineupAssignments()">Nollställ</button>
@@ -6275,9 +6277,9 @@ let lineupSelectedPlayer = null; // för tryck-och-tryck-läge på mobil
 let lineupScope = null; // null = redigera-händelse-modalen, annars ett session-id = inline på kortet
 
 function scopedId(base){
-  const modalIds = { groups:"sess-active-groups", poolChips:"lineup-pool-chips", poolCount:"lineup-pool-count", board:"lineup-board", posToggle:"lineup-pos-toggle" };
+  const modalIds = { groups:"sess-active-groups", poolChips:"lineup-pool-chips", poolCount:"lineup-pool-count", absentCount:"lineup-absent-count", board:"lineup-board", posToggle:"lineup-pos-toggle" };
   if(!lineupScope) return modalIds[base];
-  const inlineIds = { groups:`il-groups-${lineupScope}`, poolChips:`il-pool-chips-${lineupScope}`, poolCount:`il-pool-count-${lineupScope}`, board:`il-board-${lineupScope}`, posToggle:`il-pos-toggle-${lineupScope}` };
+  const inlineIds = { groups:`il-groups-${lineupScope}`, poolChips:`il-pool-chips-${lineupScope}`, poolCount:`il-pool-count-${lineupScope}`, absentCount:`il-absent-count-${lineupScope}`, board:`il-board-${lineupScope}`, posToggle:`il-pos-toggle-${lineupScope}` };
   return inlineIds[base];
 }
 
@@ -6516,6 +6518,12 @@ function groupPositionsHTML(g, lu){
     </div>`;
   return `${femmaCards}${addBtn}${unplacedHTML}`;
 }
+// Frånvarande på en träning = aktiva spelare som klickats bort (de gråa/streckade). Visas inte på match
+// (där betyder bortvald "inte uttagen"), och inte om ingen närvaro alls är satt än (t.ex. nyimporterad träning).
+function absentCount(){
+  if(currentSessionType()==="Match" || !sessionDraft.attendance.length) return 0;
+  return DATA.players.filter(p => p.active!==false && !sessionDraft.attendance.includes(p.id)).length;
+}
 function renderLineupBoard(){
   const poolEl = document.getElementById(scopedId("poolChips")); if(!poolEl) return;
   const sortedPlayers = [...DATA.players]
@@ -6540,6 +6548,8 @@ function renderLineupBoard(){
 
   const poolCountEl = document.getElementById(scopedId("poolCount"));
   if(poolCountEl) poolCountEl.textContent = `${sessionDraft.attendance.length} att fördela`;
+  const absentEl = document.getElementById(scopedId("absentCount"));
+  if(absentEl){ const n = absentCount(); absentEl.textContent = n ? `${n} frånvarande` : ""; }
 
   const toggleEl = document.getElementById(scopedId("posToggle"));
   if(toggleEl){ const sw = toggleEl.querySelector(".switch"); if(sw) sw.classList.toggle("on", !!sessionDraft.positionsMode); }
@@ -6575,10 +6585,10 @@ function renderLineupBoard(){
         <b style="color:${g.color};">${g.name}${g.isGoalieGroup?' 🥅':''}</b>
         ${goalieSelectHTML}
       </div>
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;" onclick="event.stopPropagation()">
+      ${currentSessionType()==="Match" ? `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;" onclick="event.stopPropagation()">
         <label style="font-size:10.5px;color:var(--muted);">Samling</label>
         <input type="time" value="${lu.gathering||''}" style="font-size:11px;padding:2px 4px;width:90px;" onchange="setZoneGathering('${g.id}',this.value)">
-      </div>
+      </div>` : ""}
       <div class="lineup-subhead">Ledare</div>
       <div class="checkchips" style="margin-bottom:8px;" onclick="event.stopPropagation()">${coachChips || '<span style="font-size:10.5px;color:var(--muted);">Ingen vald</span>'}</div>
       <div class="lineup-subhead">Spelare</div>
@@ -6704,7 +6714,11 @@ function currentSessionType(){
 function onSessTypeChange(){
   const isMatch = document.getElementById("sess-type").value === "Match";
   document.getElementById("sess-matchformat-field").style.display = isMatch ? "block" : "none";
+  const gatherEl = document.getElementById("sess-gathering-field");
+  gatherEl.style.display = isMatch ? "" : "none"; // samling finns bara på match (sparat värde rörs inte)
+  gatherEl.parentElement.style.gridTemplateColumns = isMatch ? "" : "1fr";
   onMatchFormatChange();
+  if(sessionDraft && !lineupScope) renderLineupBoard(); // samling/frånvarande i lagindelningen beror på typen
 }
 function onMatchFormatChange(){
   const isCup = document.getElementById("sess-matchformat").value === "cupflera";
